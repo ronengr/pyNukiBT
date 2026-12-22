@@ -406,9 +406,15 @@ class NukiDevice:
         async with self._connect_lock:
             if not self._ble_device:
                 self.set_ble_device()
-            if self._client and self._client.is_connected:
-                logger.info("Already connected")
-                return
+            if self._client is not None:
+                if self._client.is_connected:
+                    logger.info("Already connected")
+                    return
+
+                # Even a disconnected BLE client can retain backend resources.
+                # Dispose of it before replacing it on reconnect.
+                await self._client.disconnect()
+                self._client = None
 
             self._client = await establish_connection(
                 BleakClientWithServiceCache,
@@ -439,14 +445,16 @@ class NukiDevice:
             logger.info("Connected successfully")
 
     async def disconnect(self):
-        if self._client and self._client.is_connected:
-            logger.info(f"Nuki disconnecting...")
-            try:
-                await self._client.disconnect()
-                logger.info("Nuki disconnected")
-            except Exception as e:
-                logger.error(f"Error while disconnecting")
-                logger.exception(e)
+        async with self._connect_lock:
+            if self._client is not None:
+                logger.info(f"Nuki disconnecting...")
+                try:
+                    await self._client.disconnect()
+                    self._client = None
+                    logger.info("Nuki disconnected")
+                except Exception as e:
+                    logger.error(f"Error while disconnecting")
+                    logger.exception(e)
 
     async def update_state(self):
         logger.info("Querying Nuki state")
