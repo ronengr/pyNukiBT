@@ -428,8 +428,13 @@ class NukiDevice:
                     self._device_type = NukiConst.NukiDeviceType.SMARTLOCK_ULTRA
                     self._const = NukiUltraConst
                 else:
-                    logger.error("Could not determine device type based on available BLE characteristics.")
-                    logger.exception(NukiErrorException)
+                    # The service list can be incomplete, e.g. from a stale cache. Drop it
+                    # and the connection, so that the next attempt discovers it again.
+                    await self._client.clear_cache()
+                    await self.disconnect()
+                    raise BleakError(
+                        "Could not determine device type based on available BLE characteristics."
+                    )
             await self._safe_start_notify(
                 self._const.BLE_PAIRING_CHAR, self._notification_handler
             )
